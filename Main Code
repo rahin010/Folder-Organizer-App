@@ -1,0 +1,275 @@
+import os
+import shutil
+import tkinter as tk
+from tkinter import filedialog, scrolledtext
+from pathlib import Path
+
+# --- Configuration ---
+FOLDERS = {
+    "Photos":            {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".heic", ".svg", ".raw"},
+    "Videos":            {".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpeg"},
+    "PDFs":              {".pdf"},
+    "PPTs":              {".ppt", ".pptx", ".key", ".odp"},
+    "Apps":              {".exe", ".apk"},
+    "Photoshop Files":   {".psd"},
+    "Illustrator Files": {".ai"},
+    "Zip Files":         {".zip"},
+    "Rar Files":         {".rar"},
+    "MP3 Files":         {".mp3"},
+}
+OTHERS = "Others"
+
+
+def round_rectangle(canvas, x1, y1, x2, y2, radius=20, **kwargs):
+    points = [
+        x1+radius, y1,
+        x2-radius, y1,
+        x2, y1,
+        x2, y1+radius,
+        x2, y2-radius,
+        x2, y2,
+        x2-radius, y2,
+        x1+radius, y2,
+        x1, y2,
+        x1, y2-radius,
+        x1, y1+radius,
+        x1, y1,
+    ]
+    return canvas.create_polygon(points, smooth=True, **kwargs)
+
+
+def organize(folder_path, log):
+    DOWNLOADS = Path(folder_path)
+
+    if not DOWNLOADS.exists():
+        log("❌ Folder not found. Please check the path.\n")
+        return
+
+    all_files = [
+        item for item in DOWNLOADS.iterdir()
+        if item.is_file() and not item.name.startswith(".")
+    ]
+
+    if not all_files:
+        log("⚠️  No files found to organize.\n")
+        return
+
+    needed_folders = set()
+    for item in all_files:
+        ext = item.suffix.lower()
+        matched = False
+        for folder, extensions in FOLDERS.items():
+            if ext in extensions:
+                needed_folders.add(folder)
+                matched = True
+                break
+        if not matched:
+            needed_folders.add(OTHERS)
+
+    for folder in needed_folders:
+        folder_path_obj = DOWNLOADS / folder
+        if not folder_path_obj.exists():
+            folder_path_obj.mkdir()
+            log(f"📁 Created folder: {folder}/\n")
+
+    moved = 0
+    for item in all_files:
+        ext = item.suffix.lower()
+        destination_folder = OTHERS
+
+        for folder, extensions in FOLDERS.items():
+            if ext in extensions:
+                destination_folder = folder
+                break
+
+        dest = DOWNLOADS / destination_folder / item.name
+
+        counter = 1
+        while dest.exists():
+            dest = DOWNLOADS / destination_folder / f"{item.stem}_{counter}{item.suffix}"
+            counter += 1
+
+        shutil.move(str(item), str(dest))
+        log(f"  ✅ {item.name}  →  {destination_folder}/\n")
+        moved += 1
+
+    log(f"\n🎉 Done! {moved} file(s) organized.\n")
+
+
+# --- GUI ---
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("Folder Organizer")
+        self.geometry("700x580")
+        self.minsize(560, 480)
+        self.resizable(True, True)
+        self.configure(bg="#ffffff")
+        self.placeholder = "Select a folder, click and organise"
+        self._build_ui()
+
+    def _build_ui(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(5, weight=1)
+
+        # --- Title ---
+        tk.Label(
+            self,
+            text="Folder Organizer",
+            font=("Segoe UI", 32, "bold"),
+            bg="#ffffff", fg="#1a1a2e"
+        ).grid(row=0, column=0, pady=(48, 2))
+
+        # --- Subtitle ---
+        tk.Label(
+            self,
+            text="A Project BY Md. Musayeedur Rahman",
+            font=("Segoe UI", 11),
+            bg="#ffffff", fg="#888888"
+        ).grid(row=1, column=0, pady=(0, 32))
+
+        # --- Rounded input + Browse row using Canvas ---
+        picker_frame = tk.Frame(self, bg="#ffffff")
+        picker_frame.grid(row=2, column=0, padx=60, sticky="ew")
+        picker_frame.grid_columnconfigure(0, weight=1)
+
+        # Rounded dark input bar via Canvas
+        input_canvas = tk.Canvas(picker_frame, height=50, bg="#ffffff", highlightthickness=0)
+        input_canvas.grid(row=0, column=0, sticky="ew")
+        picker_frame.grid_columnconfigure(0, weight=1)
+
+        def draw_input_bg(event=None):
+            input_canvas.delete("bg")
+            w = input_canvas.winfo_width()
+            round_rectangle(input_canvas, 0, 0, w, 50, radius=25, fill="#1e2030", outline="", tags="bg")
+            input_canvas.tag_lower("bg")
+
+        input_canvas.bind("<Configure>", draw_input_bg)
+
+        self.path_var = tk.StringVar()
+        self.entry = tk.Entry(
+            input_canvas,
+            textvariable=self.path_var,
+            font=("Segoe UI", 11),
+            bg="#1e2030", fg="#7a8099",
+            insertbackground="#aaaaaa",
+            relief="flat", bd=0,
+            highlightthickness=0,
+        )
+        input_canvas.create_window(20, 25, anchor="w", window=self.entry, tags="entry_win")
+
+        def resize_entry(event=None):
+            w = input_canvas.winfo_width()
+            input_canvas.itemconfig("entry_win", width=w - 40)
+            draw_input_bg()
+
+        input_canvas.bind("<Configure>", resize_entry)
+
+        self.entry.insert(0, self.placeholder)
+        self.entry.bind("<FocusIn>", self._clear_placeholder)
+        self.entry.bind("<FocusOut>", self._restore_placeholder)
+
+        # Rounded Browse button via Canvas
+        browse_canvas = tk.Canvas(picker_frame, width=110, height=50, bg="#ffffff", highlightthickness=0)
+        browse_canvas.grid(row=0, column=1, padx=(10, 0))
+
+        round_rectangle(browse_canvas, 2, 2, 108, 48, radius=25, fill="#ffffff", outline="#1a1a2e", width=2)
+        browse_canvas.create_text(55, 25, text="Browse", font=("Segoe UI", 11), fill="#1a1a2e")
+        browse_canvas.bind("<Button-1>", lambda e: self._browse())
+        browse_canvas.config(cursor="hand2")
+
+        # --- Organize button (rounded via Canvas) ---
+        org_canvas = tk.Canvas(self, width=220, height=54, bg="#ffffff", highlightthickness=0)
+        org_canvas.grid(row=3, column=0, pady=(20, 0))
+
+        round_rectangle(org_canvas, 0, 0, 220, 54, radius=10, fill="#1e2030", outline="")
+        org_canvas.create_text(110, 27, text="Organize", font=("Segoe UI", 13, "bold"), fill="#ffffff")
+        org_canvas.bind("<Button-1>", lambda e: self._run())
+        org_canvas.config(cursor="hand2")
+
+        # --- Log area (rounded via Canvas container) ---
+        log_outer = tk.Canvas(self, bg="#ffffff", highlightthickness=0)
+        log_outer.grid(row=5, column=0, padx=60, pady=(24, 8), sticky="nsew")
+
+        def draw_log_bg(event=None):
+            log_outer.delete("logbg")
+            w = log_outer.winfo_width()
+            h = log_outer.winfo_height()
+            round_rectangle(log_outer, 0, 0, w, h, radius=14, fill="#b0aed0", outline="", tags="logbg")
+            log_outer.tag_lower("logbg")
+
+        log_outer.bind("<Configure>", draw_log_bg)
+
+        self.log_box = scrolledtext.ScrolledText(
+            log_outer,
+            font=("Consolas", 10),
+            bg="#b0aed0", fg="#3a3860",
+            relief="flat", bd=0,
+            state="disabled",
+            wrap="word",
+            highlightthickness=0,
+        )
+        log_outer.create_window(14, 12, anchor="nw", window=self.log_box, tags="log_win")
+
+        def resize_log(event=None):
+            w = log_outer.winfo_width()
+            h = log_outer.winfo_height()
+            self.log_box.config(width=1, height=1)
+            log_outer.itemconfig("log_win", width=w - 28, height=h - 24)
+            draw_log_bg()
+
+        log_outer.bind("<Configure>", resize_log)
+
+        # --- Clear log ---
+        tk.Button(
+            self,
+            text="Clear Log",
+            font=("Segoe UI", 9),
+            bg="#ffffff", fg="#aaaaaa",
+            activebackground="#f5f5f5", activeforeground="#888888",
+            relief="flat", bd=0,
+            cursor="hand2",
+            command=self._clear_log
+        ).grid(row=6, column=0, pady=(0, 16))
+
+    def _clear_placeholder(self, event):
+        if self.entry.get() == self.placeholder:
+            self.entry.delete(0, "end")
+            self.entry.config(fg="#cccccc")
+
+    def _restore_placeholder(self, event):
+        if not self.entry.get():
+            self.entry.insert(0, self.placeholder)
+            self.entry.config(fg="#7a8099")
+
+    def _browse(self):
+        folder = filedialog.askdirectory()
+        if folder:
+            self.path_var.set(folder)
+            self.entry.config(fg="#cccccc")
+
+    def _log(self, message):
+        self.log_box.configure(state="normal")
+        self.log_box.insert("end", message)
+        self.log_box.see("end")
+        self.log_box.configure(state="disabled")
+
+    def _clear_log(self):
+        self.log_box.configure(state="normal")
+        self.log_box.delete("1.0", "end")
+        self.log_box.configure(state="disabled")
+
+    def _run(self):
+        path = self.path_var.get().strip()
+        if not path or path == self.placeholder:
+            self._log("⚠️  Please select a folder first.\n")
+            return
+        self._log(f"📂 Organizing: {path}\n")
+        self._log("-" * 50 + "\n")
+        organize(path, self._log)
+        self._log("-" * 50 + "\n")
+
+
+if __name__ == "__main__":
+    app = App()
+    app.mainloop()
